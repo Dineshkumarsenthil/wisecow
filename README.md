@@ -1,28 +1,43 @@
-# Cow wisdom web server
+# Wisecow on Kubernetes
 
-## Prerequisites
+App source: https://github.com/nyrahul/wisecow
 
+## Contents
+- `Dockerfile`: container image
+- `k8s/`: Deployment, Service, TLS Ingress
+- `.github/workflows/ci-cd.yml`: build, push and deploy
+- `scripts/`: health checker and system monitor
+
+## Run locally (kind)
+```bash
+kind create cluster --name wisecow
+docker build -t wisecow:local .
+kind load docker-image wisecow:local --name wisecow
+kubectl apply -f k8s/deployment.yaml -f k8s/service.yaml
+kubectl port-forward svc/wisecow-service 8081:80
 ```
-sudo apt install fortune-mod cowsay -y
+
+## TLS
+```bash
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+kubectl label node wisecow-control-plane ingress-ready=true
+kubectl wait -n ingress-nginx --for=condition=ready pod -l app.kubernetes.io/component=controller --timeout=300s
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout tls.key -out tls.crt -subj "/CN=wisecow.local" -addext "subjectAltName=DNS:wisecow.local"
+kubectl create secret tls wisecow-tls --key tls.key --cert tls.crt
+kubectl apply -f k8s/ingress.yaml
+kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8443:443
+# in a second terminal
+curl -kv --resolve wisecow.local:8443:127.0.0.1 https://wisecow.local:8443
+```
+The certificate is self-signed, for testing only.
+
+## CI/CD
+A push to `main` builds the image, pushes it to Docker Hub and deploys it to a temporary kind cluster in GitHub Actions. TLS is set up locally, not in the pipeline.
+
+## Scripts
+```bash
+./scripts/health_check.sh http://localhost:8081
+CPU_MAX=80 MEM_MAX=80 ./scripts/system_monitor.sh
 ```
 
-## How to use?
-
-1. Run `./wisecow.sh`
-2. Point the browser to server port (default 4499)
-
-## What to expect?
-![wisecow](https://github.com/nyrahul/wisecow/assets/9133227/8d6bfde3-4a5a-480e-8d55-3fef60300d98)
-
-# Problem Statement
-Deploy the wisecow application as a k8s app
-
-## Requirement
-1. Create Dockerfile for the image and corresponding k8s manifest to deploy in k8s env. The wisecow service should be exposed as k8s service.
-2. Github action for creating new image when changes are made to this repo
-3. [Challenge goal]: Enable secure TLS communication for the wisecow app.
-
-## Expected Artifacts
-1. Github repo containing the app with corresponding dockerfile, k8s manifest, any other artifacts needed.
-2. Github repo with corresponding github action.
-3. Github repo should be kept private and the access should be enabled for following github IDs: nyrahul
+## Screenshots
